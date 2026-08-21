@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monster Gym Mobil</title>
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+    <style>
+        body {
+            background-color: #121212;
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            text-align: center;
+            margin: 0;
+            padding: 20px;
+        }
+        .container {
+            max-width: 400px;
+            margin: auto;
+            margin-top: 50px;
+            background-color: #1e1e1e;
+            padding: 30px;
+            border-radius: 15px;
+            box-shadow: 0px 4px 15px rgba(0,0,0,0.5);
+        }
+        input {
+            width: 90%;
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 8px;
+            border: none;
+            font-size: 16px;
+        }
+        button {
+            width: 95%;
+            padding: 15px;
+            margin-top: 15px;
+            border-radius: 8px;
+            border: none;
+            font-size: 18px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.3s;
+        }
+        .btn-login { background-color: #bb86fc; color: black; }
+        .btn-giris { background-color: #2ecc71; color: white; }
+        .btn-cikis { background-color: #e74c3c; color: white; font-size: 16px; }
+        .hidden { display: none; }
+        #reader { width: 100%; margin-top: 20px; border-radius: 10px; }
+
+        .card {
+            background-color: #1e1e1e;
+            border-radius: 15px;
+            padding: 15px;
+            margin-top: 20px;
+            text-align: center;
+        }
+        .card-label { font-size: 14px; color: #b3b3b3; margin-bottom: 5px; }
+        .percentage-display {
+            font-size: 48px;
+            font-weight: bold;
+            color: #bb86fc;
+            margin: 10px 0;
+        }
+        .ai-coach-label { font-weight: bold; color: white; margin-bottom: 5px; display: block;}
+        .advice-text {
+            font-style: italic;
+            color: #e0e0e0;
+            font-size: 14px;
+            line-height: 1.4;
+            margin-top: 5px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="login-screen" class="container">
+        <h1 style="color: #bb86fc;">MONSTER GYM</h1>
+        <p style="color: #b3b3b3;">Üye Giriş Portalı</p>
+
+        <input type="text" id="tc_no" placeholder="T.C. Kimlik Numaranız" maxlength="11">
+        <input type="text" id="telefon" placeholder="Telefon (05...)" maxlength="11">
+
+        <button class="btn-login" onclick="sistemeGirisYap()">KİMLİĞİ DOĞRULA</button>
+        <p id="login-mesaj" style="color: #ff4d4d; font-weight: bold; margin-top: 15px;"></p>
+    </div>
+
+    <div id="main-screen" class="container hidden">
+        <h2 id="kullanici-adi">Hoş Geldin! 👋</h2>
+
+        <div class="card" id="occupancy-card">
+            <p class="card-label">Şu Anki Yoğunluk</p>
+            <p class="percentage-display" id="lbl_yogunluk_yuzde">%0</p>
+            <p class="status-metni" id="lbl_durum_metni" style="color: #03dac6;">Yükleniyor...</p>
+        </div>
+
+        <div class="card" id="ai-card">
+            <span class="ai-coach-label">🤖 AI Antrenman Koçu</span>
+            <p class="advice-text" id="lbl_oneri">Analiz ediliyor...</p>
+        </div>
+
+        <p style="color: #b3b3b3; margin-top: 30px;">Kamerayı açarak turnikedeki QR kodu okutun.</p>
+        <button class="btn-giris" onclick="kameraAc('GIRIS')">GİRİŞ YAP (QR Okut)</button>
+        <button class="btn-cikis" onclick="kameraAc('CIKIS')">ÇIKIŞ YAP (QR Okut)</button>
+
+        <div id="reader"></div>
+        <p id="islem-mesaj" style="font-weight: bold; margin-top: 15px;"></p>
+    </div>
+
+    <script>
+        // Sunucu kök adresi dinamik olarak algılanır (Localhost, Yerel IP veya Ngrok)
+        const API_URL = window.location.origin.includes('http') ? window.location.origin : 'http://localhost:5000';
+        const VALID_QR_PAYLOAD = "GYM-TURNIKE-01";
+
+        let aktifUyeId = "";
+        let html5QrcodeScanner = null;
+        let yapilacakIslem = "";
+        let statusIntervalId = null;
+
+        async function salonDurumunuGuncelle() {
+            const lblPercentage = document.getElementById("lbl_yogunluk_yuzde");
+            const lblStatus = document.getElementById("lbl_durum_metni");
+            const lblAdvice = document.getElementById("lbl_oneri");
+
+            try {
+                const response = await fetch(`${API_URL}/api/salon_durumu`);
+                const sonuc = await response.json();
+
+                if (sonuc.durum === "basarili") {
+                    lblPercentage.innerText = `%${sonuc.occupancy_percentage}`;
+                    lblStatus.innerText = sonuc.status_text;
+                    lblStatus.style.color = sonuc.status_color;
+                    lblAdvice.innerText = sonuc.advice_text;
+                }
+            } catch (error) {
+                console.error("Salon durumu çekilemedi:", error);
+                lblAdvice.innerText = "Güncel salon verisi alınamıyor.";
+            }
+        }
+
+        async function sistemeGirisYap() {
+            const tc = document.getElementById("tc_no").value.trim();
+            const tel = document.getElementById("telefon").value.trim();
+            const mesajKutusu = document.getElementById("login-mesaj");
+
+            if (tc === "" || tel === "") {
+                mesajKutusu.innerText = "Lütfen alanları boş bırakmayın!";
+                return;
+            }
+
+            mesajKutusu.style.color = "white";
+            mesajKutusu.innerText = "Doğrulanıyor...";
+
+            try {
+                const response = await fetch(`${API_URL}/api/giris`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ tc_no: tc, telefon: tel })
+                });
+
+                const sonuc = await response.json();
+
+                if (sonuc.durum === "basarili") {
+                    aktifUyeId = sonuc.uye_id;
+                    document.getElementById("kullanici-adi").innerText = `Merhaba, ${sonuc.ad_soyad}! 👋`;
+
+                    document.getElementById("login-screen").classList.add("hidden");
+                    document.getElementById("main-screen").classList.remove("hidden");
+
+                    salonDurumunuGuncelle();
+                    statusIntervalId = setInterval(salonDurumunuGuncelle, 3000);
+                } else {
+                    mesajKutusu.style.color = "#ff4d4d";
+                    mesajKutusu.innerText = sonuc.mesaj;
+                }
+            } catch (error) {
+                mesajKutusu.style.color = "#ff4d4d";
+                mesajKutusu.innerText = "Sunucuya ulaşılamıyor! API sunucusunun aktif olduğundan emin olun.";
+            }
+        }
+
+        function kameraAc(islemTuru) {
+            yapilacakIslem = islemTuru;
+            const mesajKutusu = document.getElementById("islem-mesaj");
+            mesajKutusu.style.color = "white";
+            mesajKutusu.innerText = "Kamera donanımı başlatılıyor...";
+
+            if (html5QrcodeScanner) {
+                html5QrcodeScanner.stop().then(() => {
+                    html5QrcodeScanner.clear();
+                    html5QrcodeScanner = null;
+                    kameraBaslat();
+                }).catch(() => {
+                    html5QrcodeScanner.clear();
+                    html5QrcodeScanner = null;
+                    kameraBaslat();
+                });
+            } else {
+                kameraBaslat();
+            }
+        }
+
+        function kameraBaslat() {
+            html5QrcodeScanner = new Html5Qrcode("reader");
+
+            html5QrcodeScanner.start(
+                { facingMode: "environment" },
+                {
+                    fps: 15,
+                    qrbox: { width: 250, height: 250 }
+                },
+                qrOkundu,
+                qrHata
+            ).then(() => {
+                document.getElementById("islem-mesaj").style.color = "#2ecc71";
+                document.getElementById("islem-mesaj").innerText = `📷 Kamera Aktif! [${yapilacakIslem}] için QR kodu gösterin.`;
+            }).catch(err => {
+                document.getElementById("islem-mesaj").style.color = "#e74c3c";
+                document.getElementById("islem-mesaj").innerText = "Kamera akışı başlatılamadı! Lütfen tarayıcıdan kamera izni verin.";
+                console.error(err);
+            });
+        }
+
+        async function qrOkundu(decodedText, decodedResult) {
+            // Turnike QR verisi kontrolü (GYM-TURNIKE-01 veya eski format GYM-ANTEP-01)
+            if (decodedText === VALID_QR_PAYLOAD || decodedText === "GYM-ANTEP-01") {
+                if (html5QrcodeScanner) {
+                    await html5QrcodeScanner.stop().catch(err => console.log(err));
+                    html5QrcodeScanner.clear();
+                    html5QrcodeScanner = null;
+                }
+
+                document.getElementById("islem-mesaj").style.color = "yellow";
+                document.getElementById("islem-mesaj").innerText = "QR Onaylandı, işlem kaydediliyor...";
+
+                try {
+                    const response = await fetch(`${API_URL}/api/qr_okut`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ uye_id: aktifUyeId, islem: yapilacakIslem })
+                    });
+
+                    const sonuc = await response.json();
+
+                    if (sonuc.durum === "basarili") {
+                        document.getElementById("islem-mesaj").style.color = "#2ecc71";
+                        document.getElementById("islem-mesaj").innerText = sonuc.mesaj;
+                        salonDurumunuGuncelle();
+                    } else {
+                        document.getElementById("islem-mesaj").style.color = "#ff4d4d";
+                        document.getElementById("islem-mesaj").innerText = `⚠️ REDDEDİLDİ: ${sonuc.mesaj}`;
+                    }
+                } catch (error) {
+                    document.getElementById("islem-mesaj").style.color = "#ff4d4d";
+                    document.getElementById("islem-mesaj").innerText = "Bağlantı Hatası! Log yazılamadı.";
+                }
+            } else {
+                document.getElementById("islem-mesaj").style.color = "#ff4d4d";
+                document.getElementById("islem-mesaj").innerText = "Geçersiz veya Tanımsız QR Kod!";
+            }
+        }
+
+        function qrHata(error) {
+            // Sessiz hata yakalama
+        }
+    </script>
+</body>
+</html>

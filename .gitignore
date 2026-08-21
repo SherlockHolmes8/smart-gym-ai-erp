@@ -1,0 +1,36 @@
+# Sanal Ortam
+venv/
+.venv/
+env/
+
+# Python Önbellek ve Sistem Artıkları
+__pycache__/
+*.py[cod]
+*$py.class
+.DS_Store
+Thumbs.db
+
+# PyInstaller & Derleme Artıkları
+build/
+dist/
+*.spec
+BackUp/
+
+# Hassas Yapılandırma
+.env
+
+# Loglar ve Geçici Varlıklar
+*.log
+data/anlik_hareketler.log
+QR_Kodlar/
+salon_giris_qr.png
+
+# Büyük Model Ağırlıkları (>100MB GitHub Engeli)
+*.pkl
+*.h5
+data/*.pkl
+data/*.h5
+
+# Editör / IDE Yapılandırmaları
+.idea/
+.vscode/
